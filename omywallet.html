@@ -414,8 +414,15 @@
         </span>
       </div>
 
+      <!-- Record Log View Toggle -->
+      <div id="log-mode-toggle" class="flex items-center gap-1 p-1 rounded-full bg-white border border-sand shadow-pill w-fit">
+        <button type="button" data-log-mode="list" onclick="setLogMode('list')" class="px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer">List</button>
+        <button type="button" data-log-mode="calendar" onclick="setLogMode('calendar')" class="px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer">Calendar</button>
+        <button type="button" data-log-mode="weekly" onclick="setLogMode('weekly')" class="px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer">Weekly</button>
+      </div>
+
       <!-- Record Log Search -->
-      <div class="relative flex items-center">
+      <div id="log-search-wrap" class="relative flex items-center">
         <svg class="absolute left-4 w-4 h-4 text-taupe pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="11" cy="11" r="7"></circle>
           <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -433,6 +440,19 @@
       <div id="record-log-container" class="space-y-5">
         <!-- Grouped Month/Year cards rendered dynamically -->
       </div>
+
+      <!-- Pagination (List view, 25 per page) -->
+      <div id="log-pagination" class="hidden items-center justify-between gap-2 pt-1">
+        <button id="log-page-prev" type="button" onclick="goLogPage(-1)" class="px-4 py-2 rounded-full text-xs font-bold bg-white border border-sand text-charcoal hover:bg-sand/70 shadow-pill transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">‹ Prev</button>
+        <span id="log-page-info" class="text-xs font-semibold text-taupe text-center"></span>
+        <button id="log-page-next" type="button" onclick="goLogPage(1)" class="px-4 py-2 rounded-full text-xs font-bold bg-white border border-sand text-charcoal hover:bg-sand/70 shadow-pill transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">Next ›</button>
+      </div>
+
+      <!-- Calendar view -->
+      <div id="log-calendar-container" class="hidden space-y-4"></div>
+
+      <!-- Weekly view -->
+      <div id="log-weekly-container" class="hidden space-y-4"></div>
     </section>
 
     <!-- ===================================================================== -->
@@ -1586,7 +1606,337 @@
       );
     }
 
+    // =========================================================================
+    // RECORD LOG: list pagination, calendar and weekly views
+    // =========================================================================
+    const LOG_PAGE_SIZE = 25;
+    let logMode = 'list'; // 'list' | 'calendar' | 'weekly'
+    let logPage = 1;
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function toISO(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+    function fromISO(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); }
+    function addDaysISO(iso, n) { const d = fromISO(iso); d.setDate(d.getDate() + n); return toISO(d); }
+    function sundayOf(iso) { const d = fromISO(iso); d.setDate(d.getDate() - d.getDay()); return toISO(d); }
+    function compactAmt(n) {
+      if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+      if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
+      return String(Math.round(n));
+    }
+    function dayTotals(list) {
+      let income = 0, expense = 0;
+      list.forEach(t => {
+        if (t.type === 'income') income += Number(t.amount) || 0;
+        else if (t.type === 'expense') expense += Number(t.amount) || 0;
+      });
+      return { income, expense, net: income - expense };
+    }
+    function buildDateIndex() {
+      const idx = new Map();
+      [...state.transactions]
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        .forEach(tx => {
+          if (!tx.date) return;
+          if (!idx.has(tx.date)) idx.set(tx.date, []);
+          idx.get(tx.date).push(tx);
+        });
+      return idx;
+    }
+    function weekDays(startISO) { return Array.from({ length: 7 }, (_, i) => addDaysISO(startISO, i)); }
+    function weekLabel(startISO) {
+      const a = fromISO(startISO);
+      const b = fromISO(addDaysISO(startISO, 6));
+      const sameYear = a.getFullYear() === b.getFullYear();
+      const fa = a.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+      const fb = b.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      return `${fa} – ${fb}`;
+    }
+
+    const _todayISO0 = getTodayISO();
+    let calView = { y: Number(_todayISO0.slice(0, 4)), m: Number(_todayISO0.slice(5, 7)) - 1 };
+    let calSelected = _todayISO0;
+    let weekStart = sundayOf(_todayISO0);
+
+    function txRowHTML(tx) {
+          const [y, m, d] = tx.date.split('-').map(Number);
+          const shortDate = new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+          let badgeHTML = '';
+          let amountHTML = '';
+          let iconEmoji = '🧾';
+
+          if (tx.type === 'income') {
+            const meta = getAccountMeta(tx.account);
+            iconEmoji = iconHTML(meta.icon, 'w-6 h-6');
+            badgeHTML = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${meta.bgClass} ${meta.textClass}">${escapeHTML(accLabel(tx.account))}</span>`;
+            amountHTML = `<span class="text-sm font-extrabold text-sage-dark">+${formatPHP(tx.amount)}</span>`;
+          } else if (tx.type === 'expense') {
+            const meta = getAccountMeta(tx.account);
+            iconEmoji = iconHTML(meta.icon, 'w-6 h-6');
+            badgeHTML = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${meta.bgClass} ${meta.textClass}">${escapeHTML(accLabel(tx.account))}</span>`;
+            amountHTML = `<span class="text-sm font-extrabold text-blush-dark">−${formatPHP(tx.amount)}</span>`;
+          } else {
+            iconEmoji = '🔁';
+            badgeHTML = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-lavender-light text-lavender-dark">${escapeHTML(accLabel(tx.fromAccount))} -&gt; ${escapeHTML(accLabel(tx.toAccount))}</span>`;
+            amountHTML = `<span class="text-sm font-extrabold text-lavender-dark">${formatPHP(tx.amount)}</span>`;
+          }
+
+          return `
+            <div class="flex items-center justify-between gap-3 py-3 border-b border-sand/70 last:border-b-0">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-9 h-9 rounded-2xl bg-cream border border-sand flex items-center justify-center text-base shrink-0">
+                  ${iconEmoji}
+                </div>
+                <div class="min-w-0">
+                  <p class="text-sm font-bold text-charcoal truncate">${escapeHTML(tx.detail)}</p>
+                  <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                    <span class="text-[11px] font-medium text-taupe">${shortDate}</span>
+                    <span class="text-taupe/40 text-xs">•</span>
+                    ${badgeHTML}
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                ${amountHTML}
+                <button
+                  type="button"
+                  onclick="deleteTransaction('${escapeHTML(tx.id)}')"
+                  title="Delete entry"
+                  class="w-7 h-7 rounded-full text-taupe/60 hover:text-blush-dark hover:bg-blush-light/70 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          `;
+    }
+
+    function statBox(label, value, tone) {
+      return `
+        <div class="rounded-2xl p-3 ${tone}">
+          <p class="text-[10px] font-bold uppercase tracking-wider opacity-70">${label}</p>
+          <p class="text-sm font-extrabold truncate">${value}</p>
+        </div>`;
+    }
+    function totalsBoxes(t) {
+      return `
+        <div class="grid grid-cols-3 gap-2">
+          ${statBox('Income', '+' + formatPHP(t.income), 'bg-sage-light text-sage-dark')}
+          ${statBox('Expense', '−' + formatPHP(t.expense), 'bg-blush-light text-blush-dark')}
+          ${statBox('Net', formatPHP(t.net), 'bg-cream border border-sand text-charcoal')}
+        </div>`;
+    }
+    function emptyDayHTML(text) {
+      return `<p class="text-xs text-taupe font-body py-3 text-center">${text}</p>`;
+    }
+
+    function setLogMode(mode) {
+      logMode = mode;
+      renderRecordLog();
+    }
+    function goLogPage(delta) {
+      logPage += delta;
+      renderRecordLog();
+      const v = document.getElementById('view-record-log');
+      if (v && v.scrollIntoView) v.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function updateLogPagination(totalPages, totalCount, startIdx, shown) {
+      const bar = document.getElementById('log-pagination');
+      if (!bar) return;
+      const show = totalPages > 1;
+      bar.classList.toggle('hidden', !show);
+      bar.classList.toggle('flex', show);
+      document.getElementById('log-page-prev').disabled = logPage <= 1;
+      document.getElementById('log-page-next').disabled = logPage >= totalPages;
+      document.getElementById('log-page-info').innerHTML =
+        `Page ${logPage} of ${totalPages}<br><span class="font-medium opacity-80">${startIdx + 1}–${startIdx + shown} of ${totalCount}</span>`;
+    }
+
+    function shiftCalMonth(delta) {
+      const d = new Date(calView.y, calView.m + delta, 1);
+      calView = { y: d.getFullYear(), m: d.getMonth() };
+      const today = getTodayISO();
+      calSelected = today.startsWith(`${calView.y}-${pad2(calView.m + 1)}-`) ? today : `${calView.y}-${pad2(calView.m + 1)}-01`;
+      renderRecordLog();
+    }
+    function goCalToday() {
+      const t = getTodayISO();
+      calView = { y: Number(t.slice(0, 4)), m: Number(t.slice(5, 7)) - 1 };
+      calSelected = t;
+      renderRecordLog();
+    }
+    function selectCalDay(iso) {
+      calSelected = iso;
+      renderRecordLog();
+    }
+    function openWeekFor(iso) {
+      weekStart = sundayOf(iso);
+      logMode = 'weekly';
+      renderRecordLog();
+    }
+    function shiftWeek(delta) {
+      weekStart = addDaysISO(weekStart, delta * 7);
+      renderRecordLog();
+    }
+    function goWeekToday() {
+      weekStart = sundayOf(getTodayISO());
+      renderRecordLog();
+    }
+
+    function renderLogCalendar() {
+      const c = document.getElementById('log-calendar-container');
+      const idx = buildDateIndex();
+      const { y, m } = calView;
+      const today = getTodayISO();
+      const monthLabel = new Date(y, m, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      const dim = new Date(y, m + 1, 0).getDate();
+      const lead = new Date(y, m, 1).getDay();
+      const monthPrefix = `${y}-${pad2(m + 1)}-`;
+      const monthTxs = state.transactions.filter(t => (t.date || '').startsWith(monthPrefix));
+      const mt = dayTotals(monthTxs);
+
+      let cells = '';
+      for (let i = 0; i < lead; i++) cells += '<div></div>';
+      for (let d = 1; d <= dim; d++) {
+        const iso = `${monthPrefix}${pad2(d)}`;
+        const list = idx.get(iso) || [];
+        const t = dayTotals(list);
+        const sel = iso === calSelected;
+        const tone = sel
+          ? 'bg-charcoal text-cream border-charcoal'
+          : (iso === today ? 'bg-sage-light/60 border-sage/50 text-charcoal hover:brightness-95' : 'bg-cream/60 border-sand/70 text-charcoal hover:bg-sand/60');
+        const inc = t.income > 0 ? `<span class="text-[9px] font-bold leading-none ${sel ? 'text-sage-light' : 'text-sage-dark'}">+${compactAmt(t.income)}</span>` : '';
+        const exp = t.expense > 0 ? `<span class="text-[9px] font-bold leading-none ${sel ? 'text-blush-light' : 'text-blush-dark'}">−${compactAmt(t.expense)}</span>` : '';
+        const dot = (!inc && !exp && list.length) ? '<span class="w-1.5 h-1.5 rounded-full bg-lavender-dark/70 mt-0.5"></span>' : '';
+        cells += `
+          <button type="button" onclick="selectCalDay('${iso}')" class="min-h-[3.6rem] rounded-xl p-1 flex flex-col items-center justify-start gap-0.5 border transition-all cursor-pointer ${tone}">
+            <span class="text-xs font-bold ${list.length ? '' : 'opacity-70'}">${d}</span>${inc}${exp}${dot}
+          </button>`;
+      }
+
+      const dayList = idx.get(calSelected) || [];
+      const dt = dayTotals(dayList);
+      const ws = sundayOf(calSelected);
+      const wt = dayTotals(weekDays(ws).flatMap(d => idx.get(d) || []));
+      const dayTitle = fromISO(calSelected).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+
+      c.innerHTML = `
+        <div class="bg-white rounded-[28px] p-4 sm:p-5 shadow-float border border-sand/80">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <button type="button" onclick="shiftCalMonth(-1)" title="Previous month" class="w-9 h-9 rounded-full bg-cream hover:bg-sand border border-sand text-charcoal font-bold cursor-pointer">‹</button>
+            <div class="text-center">
+              <h3 class="text-base font-extrabold text-charcoal">${monthLabel}</h3>
+              <div class="flex items-center justify-center gap-1.5 text-[10px] font-bold mt-0.5">
+                <span class="px-2 py-0.5 rounded-full bg-sage-light text-sage-dark">+${formatPHP(mt.income)}</span>
+                <span class="px-2 py-0.5 rounded-full bg-blush-light text-blush-dark">−${formatPHP(mt.expense)}</span>
+              </div>
+            </div>
+            <button type="button" onclick="shiftCalMonth(1)" title="Next month" class="w-9 h-9 rounded-full bg-cream hover:bg-sand border border-sand text-charcoal font-bold cursor-pointer">›</button>
+          </div>
+          <div class="grid grid-cols-7 gap-1 mb-1">
+            ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(w => `<div class="text-center text-[10px] font-bold text-taupe">${w}</div>`).join('')}
+          </div>
+          <div class="grid grid-cols-7 gap-1">${cells}</div>
+          <div class="flex justify-center mt-3">
+            <button type="button" onclick="goCalToday()" class="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-cream hover:bg-sand border border-sand text-taupe hover:text-charcoal cursor-pointer transition-colors">Today</button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-[28px] p-5 shadow-float border border-sand/80">
+          <h3 class="text-base font-extrabold text-charcoal mb-3">${escapeHTML(dayTitle)}</h3>
+          ${totalsBoxes(dt)}
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-taupe">
+            <span>Week of ${escapeHTML(weekLabel(ws))}: <span class="text-sage-dark">+${formatPHP(wt.income)}</span> · <span class="text-blush-dark">−${formatPHP(wt.expense)}</span></span>
+            <button type="button" onclick="openWeekFor('${calSelected}')" class="px-3 py-1 rounded-full bg-lavender-light text-lavender-dark border border-lavender/30 font-bold cursor-pointer">View week</button>
+          </div>
+          <div class="mt-2">${dayList.length ? dayList.map(txRowHTML).join('') : emptyDayHTML('No transactions on this day')}</div>
+        </div>`;
+    }
+
+    function renderLogWeekly() {
+      const c = document.getElementById('log-weekly-container');
+      const idx = buildDateIndex();
+      const days = weekDays(weekStart);
+      const weekTxs = days.flatMap(d => idx.get(d) || []);
+      const wt = dayTotals(weekTxs);
+      const today = getTodayISO();
+
+      const dayCards = days.map(iso => {
+        const list = idx.get(iso) || [];
+        const t = dayTotals(list);
+        const label = fromISO(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+        const head = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-sm font-extrabold text-charcoal">${escapeHTML(label)}${iso === today ? ' <span class="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-sage-light text-sage-dark">Today</span>' : ''}</h4>
+            <div class="flex items-center gap-1.5 text-[11px] font-bold">
+              <span class="px-2.5 py-0.5 rounded-full bg-sage-light text-sage-dark">+${formatPHP(t.income)}</span>
+              <span class="px-2.5 py-0.5 rounded-full bg-blush-light text-blush-dark">−${formatPHP(t.expense)}</span>
+            </div>
+          </div>`;
+        return `
+          <div class="bg-white rounded-[24px] ${list.length ? 'p-5' : 'px-5 py-3.5'} shadow-float border border-sand/80">
+            ${head}
+            ${list.length ? `<div class="mt-1">${list.map(txRowHTML).join('')}</div>` : '<p class="text-[11px] text-taupe/80 font-body mt-1">No transactions</p>'}
+          </div>`;
+      }).join('');
+
+      c.innerHTML = `
+        <div class="bg-white rounded-[28px] p-5 shadow-float border border-sand/80">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <button type="button" onclick="shiftWeek(-1)" title="Previous week" class="w-9 h-9 rounded-full bg-cream hover:bg-sand border border-sand text-charcoal font-bold cursor-pointer">‹</button>
+            <div class="text-center">
+              <h3 class="text-base font-extrabold text-charcoal">${escapeHTML(weekLabel(weekStart))}</h3>
+              <p class="text-[11px] text-taupe font-body">${weekTxs.length} ${weekTxs.length === 1 ? 'entry' : 'entries'} this week</p>
+            </div>
+            <button type="button" onclick="shiftWeek(1)" title="Next week" class="w-9 h-9 rounded-full bg-cream hover:bg-sand border border-sand text-charcoal font-bold cursor-pointer">›</button>
+          </div>
+          ${totalsBoxes(wt)}
+          <div class="flex justify-center mt-3">
+            <button type="button" onclick="goWeekToday()" class="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-cream hover:bg-sand border border-sand text-taupe hover:text-charcoal cursor-pointer transition-colors">This week</button>
+          </div>
+        </div>
+        ${dayCards}`;
+    }
+
     function renderRecordLog() {
+      const list = document.getElementById('record-log-container');
+      const cal = document.getElementById('log-calendar-container');
+      const wk = document.getElementById('log-weekly-container');
+      const pager = document.getElementById('log-pagination');
+      const search = document.getElementById('log-search-wrap');
+      if (!list) return;
+
+      document.querySelectorAll('#log-mode-toggle [data-log-mode]').forEach(btn => {
+        const on = btn.getAttribute('data-log-mode') === logMode;
+        btn.className = 'px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ' +
+          (on ? 'bg-charcoal text-cream' : 'text-taupe hover:text-charcoal');
+      });
+
+      list.classList.toggle('hidden', logMode !== 'list');
+      search.classList.toggle('hidden', logMode !== 'list');
+      cal.classList.toggle('hidden', logMode !== 'calendar');
+      wk.classList.toggle('hidden', logMode !== 'weekly');
+      pager.classList.add('hidden');
+      pager.classList.remove('flex');
+
+      if (logMode === 'calendar') {
+        renderLogCalendar();
+        const n = state.transactions.length;
+        document.getElementById('log-total-count').textContent = `${n} ${n === 1 ? 'entry' : 'entries'}`;
+      } else if (logMode === 'weekly') {
+        renderLogWeekly();
+        const n = state.transactions.length;
+        document.getElementById('log-total-count').textContent = `${n} ${n === 1 ? 'entry' : 'entries'}`;
+      } else {
+        renderLogList();
+      }
+    }
+
+    function renderLogList() {
       const container = document.getElementById('record-log-container');
       const countBadge = document.getElementById('log-total-count');
       if (!container) return;
@@ -1644,8 +1994,24 @@
         return;
       }
 
-      const groups = new Map();
+      const totalPages = Math.max(1, Math.ceil(txs.length / LOG_PAGE_SIZE));
+      logPage = Math.min(Math.max(1, logPage), totalPages);
+      const startIdx = (logPage - 1) * LOG_PAGE_SIZE;
+      const pageTxs = txs.slice(startIdx, startIdx + LOG_PAGE_SIZE);
+
+      // Month totals cover every matching entry, not just the ones on this page
+      const monthTotals = new Map();
       txs.forEach(tx => {
+        const [ty, tm] = (tx.date || getTodayISO()).split('-');
+        const mk = `${ty}-${tm}`;
+        if (!monthTotals.has(mk)) monthTotals.set(mk, { income: 0, expense: 0 });
+        const mt = monthTotals.get(mk);
+        if (tx.type === 'income') mt.income += Number(tx.amount) || 0;
+        if (tx.type === 'expense') mt.expense += Number(tx.amount) || 0;
+      });
+
+      const groups = new Map();
+      pageTxs.forEach(tx => {
         const [y, m] = (tx.date || getTodayISO()).split('-');
         const key = `${y}-${m}`;
         if (!groups.has(key)) {
@@ -1654,74 +2020,16 @@
           groups.set(key, {
             label: monthYearLabel,
             items: [],
-            incomeTotal: 0,
-            expenseTotal: 0
+            incomeTotal: (monthTotals.get(key) || {}).income || 0,
+            expenseTotal: (monthTotals.get(key) || {}).expense || 0
           });
         }
         const g = groups.get(key);
         g.items.push(tx);
-        if (tx.type === 'income') g.incomeTotal += Number(tx.amount) || 0;
-        if (tx.type === 'expense') g.expenseTotal += Number(tx.amount) || 0;
       });
 
       container.innerHTML = Array.from(groups.values()).map(group => {
-        const rowsHTML = group.items.map(tx => {
-          const [y, m, d] = tx.date.split('-').map(Number);
-          const shortDate = new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-
-          let badgeHTML = '';
-          let amountHTML = '';
-          let iconEmoji = '🧾';
-
-          if (tx.type === 'income') {
-            const meta = getAccountMeta(tx.account);
-            iconEmoji = iconHTML(meta.icon, 'w-6 h-6');
-            badgeHTML = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${meta.bgClass} ${meta.textClass}">${escapeHTML(accLabel(tx.account))}</span>`;
-            amountHTML = `<span class="text-sm font-extrabold text-sage-dark">+${formatPHP(tx.amount)}</span>`;
-          } else if (tx.type === 'expense') {
-            const meta = getAccountMeta(tx.account);
-            iconEmoji = iconHTML(meta.icon, 'w-6 h-6');
-            badgeHTML = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${meta.bgClass} ${meta.textClass}">${escapeHTML(accLabel(tx.account))}</span>`;
-            amountHTML = `<span class="text-sm font-extrabold text-blush-dark">−${formatPHP(tx.amount)}</span>`;
-          } else {
-            iconEmoji = '🔁';
-            badgeHTML = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-lavender-light text-lavender-dark">${escapeHTML(accLabel(tx.fromAccount))} -&gt; ${escapeHTML(accLabel(tx.toAccount))}</span>`;
-            amountHTML = `<span class="text-sm font-extrabold text-lavender-dark">${formatPHP(tx.amount)}</span>`;
-          }
-
-          return `
-            <div class="flex items-center justify-between gap-3 py-3 border-b border-sand/70 last:border-b-0">
-              <div class="flex items-center gap-3 min-w-0">
-                <div class="w-9 h-9 rounded-2xl bg-cream border border-sand flex items-center justify-center text-base shrink-0">
-                  ${iconEmoji}
-                </div>
-                <div class="min-w-0">
-                  <p class="text-sm font-bold text-charcoal truncate">${escapeHTML(tx.detail)}</p>
-                  <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                    <span class="text-[11px] font-medium text-taupe">${shortDate}</span>
-                    <span class="text-taupe/40 text-xs">•</span>
-                    ${badgeHTML}
-                  </div>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-2 shrink-0">
-                ${amountHTML}
-                <button
-                  type="button"
-                  onclick="deleteTransaction('${escapeHTML(tx.id)}')"
-                  title="Delete entry"
-                  class="w-7 h-7 rounded-full text-taupe/60 hover:text-blush-dark hover:bg-blush-light/70 flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="3 6 5 6 21 6"></polyline>
-                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                  </svg>
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('');
+        const rowsHTML = group.items.map(txRowHTML).join('');
 
         return `
           <div class="bg-white rounded-[28px] p-5 shadow-float border border-sand/80">
@@ -1736,6 +2044,8 @@
           </div>
         `;
       }).join('');
+
+      updateLogPagination(totalPages, txs.length, startIdx, pageTxs.length);
     }
 
     // =========================================================================
@@ -2372,6 +2682,7 @@
         const has = input.value.length > 0;
         clearBtn.classList.toggle('hidden', !has);
         clearBtn.classList.toggle('flex', has);
+        logPage = 1;
         renderRecordLog();
       };
       input.addEventListener('input', sync);
