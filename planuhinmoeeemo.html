@@ -1960,11 +1960,12 @@ function fcResHtml(c, res) {
     if (res.secured) { return `<div class="okm">Target already secured (${res.earned.toFixed(2)}% earned, need ${res.t[0]}% for ${res.t[1]}).</div>`; }
     return `<div class="sub">${fcOut.mode} · by ${res.by} · need ${res.need.toFixed(2)} more points for ${res.t[1]} (${res.t[0]}%). Needed scores are also shown in <b class="tealtxt">teal</b> inside the score boxes. Suggestions only; your inputs are unchanged.</div><table><tr><th>Component</th><th>Diff</th><th>Record</th><th>Needed</th><th>%</th></tr>${res.rows.map(w => `<tr><td>${esc(w.type)}${w.label ? ` <span class="sub">· ${esc(w.label)}</span>` : ''}</td><td>${w.d ? '★' + w.d : '—'}</td><td>${w.n}</td><td>${w.need} / ${w.max}</td><td>${w.pct.toFixed(1)}%</td></tr>`).join('')}</table>`;
 }
-// fcBest(): the 3 highest grades (best first) still reachable: cut-off <= points earned + weight of every blank record
+// fcBest(): the 3 highest grades (best first) still reachable, plus 3.00 as a 4th button: cut-off <= points earned + weight of every blank record
 const fcBest = f => {
     if (fcManErr(f)) { return []; }
     const room = f.comps.reduce((a, k) => a + k.entries.reduce((b, e) => b + (fcBlank(e) ? k.w / k.entries.length : 0), 0), 0), mx = fcEarned(f) + room;
-    return fcScale(f).filter(x => x[0] <= mx + 1e-9).slice(0, 3);
+    const r = fcScale(f).filter(x => x[0] <= mx + 1e-9), t = r.slice(0, 3), g3 = r.find(x => x[1] === '3.00'); // 4th shortcut: 3.00 (when reachable and not already in the top 3)
+    return g3 && !t.includes(g3) ? [...t, g3] : t;
 };
 const fcBestH = f => { const b = fcBest(f); return b.length ? '<span class="sub">Reachable:</span>' + b.map(([m, g]) => `<button type="button" class="bg${f.target === g ? ' on' : ''}" data-fx="pick" data-grade="${g}" title="Set target ${g} (≥${m}%)">${g}</button>`).join('') : '<span class="sub">No grade above 5.00 is reachable</span>'; };
 // fcSaveInfo(): which grade and status "Save to planuhinmoeeemo" would write. Taken only when every record is scored and weights total 100%.
