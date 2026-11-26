@@ -1221,6 +1221,7 @@ button.vb.on {
 <button id="imp">⬆ Import plan</button>
 <input id="file" type="file" accept=".json" hidden>
 <button id="exp">Export</button>
+<button id="lnk" type="button" title="Copy a link that carries everything saved in this browser (all programs, grades, 4caster data, templates, profile). Open it on another device/browser to import. No server involved.">🔗 Copy transfer link</button>
 <button id="rst">Reset</button>
 <button id="ca" type="button" aria-pressed="false" title="Condense every year / semester container into the simple list view (you can still toggle each one)">☰ Condense all</button>
 <select id="mid" aria-label="Midyear term"><option value="off">Midyear: hide</option><option value="opt">Midyear: optional</option><option value="req">Midyear: required</option></select>
@@ -2723,5 +2724,68 @@ setTimeout(() => {
     }, 450);
 }, rm ? 300 : 2200);
 render();
+
+// ======================================================================
+// TRANSFER LINK: everything saved in this browser is packed into the URL hash (no database / server).
+// Bundle = every program plan, current program, profile, shared records and 4caster templates.
+// Packed as JSON -> deflate (CompressionStream when available) -> base64url, after "#transfer=".
+// ======================================================================
+const TRK = '#transfer=';
+const b64u = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) { s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); } return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = t => { const b = atob(t.replace(/-/g, '+').replace(/_/g, '/')), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) { u[i] = b.charCodeAt(i); } return u; };
+const pipe = async (u8, S) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(S)).arrayBuffer());
+const pack = async obj => {
+    const raw = new TextEncoder().encode(JSON.stringify(obj));
+    if (typeof CompressionStream === 'function') { try { return 'z.' + b64u(await pipe(raw, new CompressionStream('deflate-raw'))); } catch (e) { } }
+    return 'p.' + b64u(raw);
+};
+const unpack = async t => {
+    const kind = t.slice(0, 2), u = unb64u(t.slice(2));
+    if (kind === 'z.') { return JSON.parse(new TextDecoder().decode(await pipe(u, new DecompressionStream('deflate-raw')))); }
+    if (kind === 'p.') { return JSON.parse(new TextDecoder().decode(u)); }
+    throw Error('unknown link format');
+};
+// everything this app keeps in localStorage
+const bundle = () => {
+    save();
+    const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+    const plans = {};
+    Object.keys(PROGS).forEach(k => { const v = get(KEY + k); if (v && v.cards) { plans[k] = v; } });
+    return { v: 1, cur: P, plans, profile: get(PK), shared: get(SHK), templates: get(TPLK) };
+};
+const copyText = async t => {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { }
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { } ta.remove(); return ok;
+};
+$('#lnk').onclick = async () => {
+    const b = $('#lnk'), old = '🔗 Copy transfer link';
+    try {
+        const url = location.href.split('#')[0] + TRK + await pack(bundle());
+        const kb = Math.max(1, Math.round(url.length / 1024));
+        if (await copyText(url)) {
+            b.textContent = `✓ Copied (${kb} KB)`; setTimeout(() => { b.textContent = old; }, 2200);
+            if (url.length > 30000) { alert(`The link is long (${kb} KB). Browsers open it fine, but some chat apps cut very long links. If it doesn't work there, send it by email/notes or use Export instead.`); }
+        } else { prompt('Copy this transfer link (Ctrl+C):', url); }
+        if (location.protocol === 'file:') { alert('Note: you are running the planner from a local file, so this link only opens on a device that has the same file at the same path. Host the page (e.g. GitHub Pages) to share it with other devices.'); }
+    } catch (e) { alert('Could not create the link: ' + e.message); }
+};
+// opening a transfer link: ask, then write everything into this browser's storage and reload
+(async () => {
+    if (!location.hash.startsWith(TRK)) { return; }
+    const clear = () => history.replaceState(null, '', location.pathname + location.search);
+    try {
+        const d = await unpack(location.hash.slice(TRK.length));
+        if (!d || !d.plans) { throw Error('no plan data in this link'); }
+        const names = Object.keys(d.plans).map(k => (PROGS[k] ? PROGS[k].label : k)).join(', ');
+        if (!confirm(`Import the data from this transfer link?\n\nPrograms: ${names || 'none'}${d.profile && d.profile.name ? '\nProfile: ' + d.profile.name : ''}\n\nThis REPLACES the plans, grades, templates and profile saved in this browser.`)) { clear(); return; }
+        Object.keys(d.plans).forEach(k => { if (PROGS[k] && d.plans[k] && d.plans[k].cards) { localStorage.setItem(KEY + k, JSON.stringify(d.plans[k])); } });
+        if (d.cur && PROGS[d.cur]) { localStorage.setItem(CURK, d.cur); }
+        if (d.profile) { localStorage.setItem(PK, JSON.stringify(d.profile)); }
+        if (d.shared) { localStorage.setItem(SHK, JSON.stringify(d.shared)); }
+        if (d.templates) { localStorage.setItem(TPLK, JSON.stringify(d.templates)); }
+        clear(); location.reload();
+    } catch (e) { clear(); alert('Could not read this transfer link: ' + e.message); }
+})();
 </script>
 </html>
