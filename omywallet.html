@@ -604,6 +604,38 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
             <canvas id="chart-this-month"></canvas>
           </div>
         </div>
+
+        <!-- Chart 05: Expense Types -->
+        <div class="bg-white rounded-[26px] p-5 shadow-float border border-sand/80">
+          <div class="flex items-start justify-between mb-3">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-peach-dark">Chart 05</span>
+              <h3 id="title-types-month" class="text-base font-bold text-charcoal">Expense Types</h3>
+            </div>
+            <span id="stat-types-month" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-blush-light text-blush-dark">
+              ₱0.00
+            </span>
+          </div>
+          <div class="relative h-52 w-full">
+            <canvas id="chart-types-month"></canvas>
+          </div>
+        </div>
+
+        <!-- Chart 06: Expense Types -->
+        <div class="bg-white rounded-[26px] p-5 shadow-float border border-sand/80">
+          <div class="flex items-start justify-between mb-3">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-sage-dark">Chart 06</span>
+              <h3 id="title-types-year" class="text-base font-bold text-charcoal">Expense Types</h3>
+            </div>
+            <span id="stat-types-year" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-blush-light text-blush-dark">
+              ₱0.00
+            </span>
+          </div>
+          <div class="relative h-52 w-full">
+            <canvas id="chart-types-year"></canvas>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -2507,6 +2539,79 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           }
         }
       });
+
+      renderExpenseTypePies(currentMonthPrefix, currentYearStr, now);
+    }
+
+    // Pie charts: where the expenses go, by type (this month & this year)
+    const EXPENSE_TYPE_COLORS = {
+      Food: '#F0A97A', Transpo: '#7FB7D9', School: '#9A8FD6', Fee: '#E5989B', Wants: '#8FB996', Uncategorized: '#CFC8BE'
+    };
+
+    function renderExpenseTypePies(monthPrefix, yearStr, now) {
+      const build = (canvasId, statId, prefix) => {
+        const totals = {};
+        EXPENSE_CATEGORIES.forEach(c => { totals[c] = 0; });
+        let uncategorized = 0;
+        state.transactions.forEach(tx => {
+          if (tx.type !== 'expense' || !(tx.date || '').startsWith(prefix)) return;
+          const amt = Number(tx.amount) || 0;
+          if (totals[tx.category] !== undefined) totals[tx.category] += amt;
+          else uncategorized += amt;
+        });
+        const entries = EXPENSE_CATEGORIES.map(c => [c, totals[c]]);
+        if (uncategorized > 0) entries.push(['Uncategorized', uncategorized]);
+        const shown = entries.filter(([, v]) => v > 0);
+        const total = shown.reduce((t, [, v]) => t + v, 0);
+
+        document.getElementById(statId).textContent = formatPHP(total);
+        destroyChartIfExists(canvasId);
+
+        const has = total > 0;
+        const names = has ? shown.map(([n]) => n) : ['No Expenses Yet'];
+        const values = has ? shown.map(([, v]) => v) : [1];
+        const labels = has ? shown.map(([n, v]) => `${n} · ${((v / total) * 100).toFixed(0)}%`) : names;
+
+        chartInstances[canvasId] = new Chart(document.getElementById(canvasId), {
+          type: 'pie',
+          data: {
+            labels,
+            datasets: [{
+              data: values,
+              backgroundColor: has ? names.map(n => EXPENSE_TYPE_COLORS[n]) : ['#F3EFEA'],
+              borderWidth: 2,
+              borderColor: '#FFFFFF'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                position: 'right',
+                labels: {
+                  usePointStyle: true,
+                  pointStyle: 'circle',
+                  boxWidth: 8,
+                  font: { family: 'Inter', size: 11, weight: '600' },
+                  color: '#262522'
+                }
+              },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => has ? ` ${names[ctx.dataIndex]}: ${formatPHP(ctx.parsed)}` : ' No expenses logged'
+                }
+              }
+            }
+          }
+        });
+      };
+
+      document.getElementById('title-types-month').textContent =
+        `Expense Types · ${now.toLocaleDateString('en-US', { month: 'long' })}`;
+      document.getElementById('title-types-year').textContent = `Expense Types · ${yearStr}`;
+      build('chart-types-month', 'stat-types-month', monthPrefix);
+      build('chart-types-year', 'stat-types-year', yearStr);
     }
 
     document.getElementById('btn-recalc-balances').addEventListener('click', () => {
