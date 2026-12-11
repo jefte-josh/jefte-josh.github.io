@@ -17,6 +17,22 @@
 .grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .hover\:bg-sand\/70:hover{background-color:hsla(33,27%,94%,.7)}
 .hover\:text-charcoal:hover{color:rgb(38 37 34)}
+
+.ow-scroll{max-height:58vh;overflow-y:auto;overscroll-behavior:contain;padding:2px 6px 16px 2px;margin-right:-6px;scrollbar-width:thin;scrollbar-color:#d8cfc3 transparent}
+.ow-scroll::-webkit-scrollbar{width:6px}
+.ow-scroll::-webkit-scrollbar-thumb{background:#d8cfc3;border-radius:999px}
+.ow-budget-grid{display:flex;flex-wrap:wrap;gap:.5rem}
+.ow-budget-tile{flex:1 1 calc(50% - .25rem);min-width:0}
+.ow-budget-add{min-height:4.25rem;background:transparent}
+@media (min-width:640px){.ow-budget-tile{flex:1 1 calc(33.333% - .4rem)}}
+.gap-x-3{column-gap:.75rem}
+.gap-y-2{row-gap:.5rem}
+.items-baseline{align-items:baseline}
+.space-y-1>:not([hidden])~:not([hidden]){margin-top:.25rem}
+.space-y-2>:not([hidden])~:not([hidden]){margin-top:.5rem}
+.opacity-90{opacity:.9}
+.hover\:opacity-100:hover{opacity:1}
+.ow-budget-add{border-color:rgba(138,127,114,.4)}
 </style>
   <script>/* Chart.js 4.4.1 (bundled) */
 /*!
@@ -153,6 +169,47 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           <button type="submit" class="px-5 py-2.5 rounded-full text-sm font-bold bg-charcoal text-cream hover:bg-charcoal/90 transition-opacity cursor-pointer">Save Changes</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Budget Modal -->
+  <div id="bud-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-charcoal/25 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-[28px] max-w-sm w-full p-6 shadow-float border border-sand max-h-[92vh] overflow-y-auto">
+      <h3 id="bud-title" class="text-lg font-bold text-charcoal leading-tight">Add Budget</h3>
+      <p id="bud-sub" class="text-xs text-taupe font-body">Repeats for every following day, week or month</p>
+      <form id="bud-form" class="mt-4 space-y-4" novalidate>
+        <div>
+          <label for="bud-cat" class="block text-xs font-semibold text-taupe mb-1.5 ml-1">Expense Type</label>
+          <select id="bud-cat" class="w-full px-4 py-3 rounded-2xl bg-cream border border-sand focus:border-sage focus:bg-white focus:outline-none text-sm font-medium text-charcoal transition-colors cursor-pointer"></select>
+        </div>
+        <div>
+          <label id="bud-amount-label" for="bud-amount" class="block text-xs font-semibold text-taupe mb-1.5 ml-1">Amount</label>
+          <input id="bud-amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="w-full px-4 py-3 rounded-2xl bg-cream border border-sand focus:border-sage focus:bg-white focus:outline-none text-sm font-medium text-charcoal transition-colors" />
+          <p id="bud-preview" class="text-[11px] text-taupe font-body mt-2 ml-1"></p>
+        </div>
+        <div class="flex items-center justify-end gap-2.5 pt-1">
+          <button id="bud-remove" type="button" class="hidden mr-auto px-4 py-2.5 rounded-full text-sm font-semibold text-blush-dark hover:bg-blush-light transition-colors cursor-pointer">Remove</button>
+          <button id="bud-cancel" type="button" class="px-4 py-2.5 rounded-full text-sm font-semibold text-taupe hover:bg-sand transition-colors cursor-pointer">Cancel</button>
+          <button type="submit" class="px-5 py-2.5 rounded-full text-sm font-bold bg-charcoal text-cream hover:bg-charcoal/90 transition-opacity cursor-pointer">Save Budget</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Over-budget warning -->
+  <div id="bud-warn-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-charcoal/25 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-[28px] max-w-sm w-full p-6 shadow-float border border-sand max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center gap-2.5 mb-1.5">
+        <span class="text-2xl">⚠️</span>
+        <h3 class="text-lg font-bold text-charcoal leading-tight">This goes over your budget</h3>
+      </div>
+      <p id="bud-warn-desc" class="text-sm text-taupe font-body"></p>
+      <div id="bud-warn-list" class="mt-3 space-y-2"></div>
+      <p class="text-[11px] text-taupe font-body mt-3">You can still log it. It will simply count against the budget.</p>
+      <div class="flex items-center justify-end gap-2.5 pt-4">
+        <button id="bud-warn-cancel" type="button" class="px-4 py-2.5 rounded-full text-sm font-semibold text-taupe hover:bg-sand transition-colors cursor-pointer">Go back</button>
+        <button id="bud-warn-ok" type="button" class="px-5 py-2.5 rounded-full text-sm font-bold bg-charcoal text-cream hover:bg-charcoal/90 transition-opacity cursor-pointer">Log anyway</button>
+      </div>
     </div>
   </div>
 
@@ -443,6 +500,20 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           </button>
         </form>
       </section>
+
+      <!-- Budget widget -->
+      <section id="budget-widget" aria-label="Budget" class="bg-white rounded-[28px] p-5 sm:p-6 shadow-float border border-sand/80">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h2 class="text-base sm:text-lg font-bold text-charcoal">Budget</h2>
+          <div id="budget-tabs" class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-budget-tab="day" onclick="setBudgetTab('day')">Today</button>
+            <button type="button" data-budget-tab="week" onclick="setBudgetTab('week')">This Week</button>
+            <button type="button" data-budget-tab="month" onclick="setBudgetTab('month')">This Month</button>
+          </div>
+        </div>
+        <p id="budget-period-label" class="text-[11px] text-taupe font-body mt-1.5"></p>
+        <div id="budget-tiles" class="ow-budget-grid mt-3"></div>
+      </section>
     </main>
 
     <!-- ===================================================================== -->
@@ -482,7 +553,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         <button id="log-search-clear" type="button" title="Clear search" class="hidden absolute right-3 w-6 h-6 rounded-full text-taupe hover:bg-sand items-center justify-center text-sm cursor-pointer">✕</button>
       </div>
 
-      <div id="record-log-container" class="space-y-5">
+      <div id="record-log-container" class="ow-scroll space-y-5">
         <!-- Grouped Month/Year cards rendered dynamically -->
       </div>
 
@@ -494,10 +565,10 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       </div>
 
       <!-- Calendar view -->
-      <div id="log-calendar-container" class="hidden space-y-4"></div>
+      <div id="log-calendar-container" class="ow-scroll hidden space-y-4"></div>
 
       <!-- Weekly view -->
-      <div id="log-weekly-container" class="hidden space-y-4"></div>
+      <div id="log-weekly-container" class="ow-scroll hidden space-y-4"></div>
     </section>
 
     <!-- ===================================================================== -->
@@ -916,6 +987,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     function commitImported(imported) {
       const defs = imported._accounts;
       delete imported._accounts;
+      if (imported._budgets) { budgetEntries = imported._budgets; saveBudgets(); }
+      delete imported._budgets;
       if (defs) { setAccounts(defs); saveAccounts(); populateAccountSelects(); }
       return imported;
     }
@@ -1175,6 +1248,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         updateSyncFromLogButtonVisibility();
+        if (typeof renderBudgetWidget === 'function') renderBudgetWidget();
       } catch (err) {
         console.error('Failed to save to localStorage:', err);
         showToast('Storage full or blocked in browser', '⚠️');
@@ -1537,9 +1611,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       toEl.value = temp;
     });
 
-    document.getElementById('transaction-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-
+    function submitTransactionForm(skipBudgetCheck) {
       const amountInput = document.getElementById('tx-amount');
       const dateInput = document.getElementById('tx-date');
       const detailInput = document.getElementById('tx-detail');
@@ -1553,6 +1625,15 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
       const date = dateInput.value || getTodayISO();
       const rawDetail = detailInput.value.trim();
+
+      if (!skipBudgetCheck && currentTxType === 'expense') {
+        const category = document.getElementById('tx-category').value;
+        const over = budgetOverruns({ category, amount, date });
+        if (over.length) {
+          showBudgetWarning({ category, amount }, over, () => submitTransactionForm(true));
+          return;
+        }
+      }
 
       if (currentTxType === 'transfer') {
         const fromAccount = document.getElementById('tx-from-account').value;
@@ -1611,6 +1692,11 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       amountInput.value = '';
       detailInput.value = '';
       document.getElementById('tx-category').value = EXPENSE_CATEGORIES[0];
+    }
+
+    document.getElementById('transaction-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitTransactionForm(false);
     });
 
     // =========================================================================
@@ -1640,6 +1726,21 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         'summary': document.getElementById('nav-summary')
       };
 
+      // Record Log: main navigation sits above the list; other tabs keep it underneath
+      const navEl = document.querySelector('nav[aria-label="Primary Views"]');
+      const backupCard = document.querySelector('section[aria-label="Data Backup and Sync"]');
+      if (navEl && viewLog.parentNode) {
+        if (viewName === 'record-log') {
+          viewLog.parentNode.insertBefore(navEl, viewLog);
+          navEl.style.marginTop = '1.25rem';
+          navEl.style.marginBottom = '1.25rem';
+        } else if (backupCard && backupCard.parentNode) {
+          backupCard.parentNode.insertBefore(navEl, backupCard);
+          navEl.style.marginTop = '';
+          navEl.style.marginBottom = '';
+        }
+      }
+
       Object.entries(navMap).forEach(([key, btn]) => {
         if (!btn) return;
         if (key === viewName) {
@@ -1655,6 +1756,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         renderSummaryView();
       } else {
         renderFloatingBalances();
+        renderBudgetWidget();
       }
     }
 
@@ -1691,6 +1793,290 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         }
       );
     }
+
+    // =========================================================================
+    // BUDGETS (per expense type; Today / This Week / This Month)
+    //  - One saved "template" per type: {cat, unit, value, from, at}. It applies to the
+    //    period containing `from` and every period after it; a null value = removed.
+    //  - Other period views are the same amount split/combined evenly by days.
+    //  - Dates are local calendar dates (YYYY-MM-DD); weeks run Sunday–Saturday.
+    // =========================================================================
+    const BUDGETS_KEY = 'omywallet_budgets';
+    const BUDGET_PERIODS = ['day', 'week', 'month'];
+    const BUDGET_TAB_TEXT = { day: 'Today', week: 'This Week', month: 'This Month' };
+    const BUDGET_TAB_LOWER = { day: 'today', week: 'this week', month: 'this month' };
+    const BUDGET_PERIOD_NAME = { day: 'Today', week: 'This week', month: 'This month' };
+    const BUDGET_PALETTE = { Food: 2, Transpo: 1, School: 3, Fee: 4, Wants: 0 };
+    let budgetEntries = [];
+    let budgetTab = 'day';
+    let budgetEditingCat = null;
+    let budgetModalMode = 'add';
+    let budgetLastRenderDate = '';
+    let pendingBudgetProceed = null;
+
+    const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
+    function daysInMonthOf(iso) { const d = fromISO(iso); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); }
+
+    function periodRange(type, iso) {
+      if (type === 'day') return { start: iso, end: iso };
+      if (type === 'week') { const st = sundayOf(iso); return { start: st, end: addDaysISO(st, 6) }; }
+      const d = fromISO(iso);
+      return { start: toISO(new Date(d.getFullYear(), d.getMonth(), 1)), end: toISO(new Date(d.getFullYear(), d.getMonth() + 1, 0)) };
+    }
+
+    // Even split by days: week = 7 days, month = its real number of days (anchor = period start)
+    function convertBudget(value, fromUnit, toUnit, anchorISO) {
+      if (fromUnit === toUnit) return value;
+      const dim = daysInMonthOf(anchorISO);
+      const perDay = fromUnit === 'day' ? value : (fromUnit === 'week' ? value / 7 : value / dim);
+      return toUnit === 'day' ? perDay : (toUnit === 'week' ? perDay * 7 : perDay * dim);
+    }
+
+    function activeBudgetEntry(cat, periodEnd) {
+      let best = null;
+      budgetEntries.forEach(e => {
+        if (e.cat !== cat || e.from > periodEnd) return;
+        if (!best || e.from > best.from || (e.from === best.from && e.at > best.at)) best = e;
+      });
+      return best;
+    }
+
+    // Budget for the period (of `type`) that contains `iso`, or null if none applies
+    function effectiveBudget(cat, type, iso) {
+      const P = periodRange(type, iso);
+      const e = activeBudgetEntry(cat, P.end);
+      if (!e || e.value === null) return null;
+      return round2(convertBudget(e.value, e.unit, type, P.start));
+    }
+
+    function spentInPeriod(cat, P, excludeId) {
+      let sum = 0;
+      state.transactions.forEach(tx => {
+        if (tx.type !== 'expense' || tx.category !== cat || tx.id === excludeId) return;
+        if (tx.date >= P.start && tx.date <= P.end) sum += Number(tx.amount) || 0;
+      });
+      return round2(sum);
+    }
+
+    function budgetOverruns({ category, amount, date, excludeId }) {
+      const out = [];
+      if (!EXPENSE_CATEGORIES.includes(category)) return out;
+      BUDGET_PERIODS.forEach(type => {
+        const budget = effectiveBudget(category, type, date);
+        if (budget === null) return;
+        const spent = spentInPeriod(category, periodRange(type, date), excludeId);
+        const after = round2(spent + amount);
+        if (after > budget + 0.004) out.push({ type, budget, spent, after, over: round2(after - budget) });
+      });
+      return out;
+    }
+
+    function sanitizeBudgetEntries(raw) {
+      if (!Array.isArray(raw)) return null;
+      const out = [];
+      raw.forEach(e => {
+        if (!e || typeof e !== 'object') return;
+        if (!EXPENSE_CATEGORIES.includes(e.cat) || !BUDGET_PERIODS.includes(e.unit)) return;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.from))) return;
+        const value = e.value === null ? null : Number(e.value);
+        if (value !== null && !(isFinite(value) && value > 0)) return;
+        out.push({ cat: e.cat, unit: e.unit, value: value === null ? null : round2(value), from: String(e.from), at: Number(e.at) || 0 });
+      });
+      return out;
+    }
+    function saveBudgets() { try { localStorage.setItem(BUDGETS_KEY, JSON.stringify(budgetEntries)); } catch (e) {} }
+    function loadBudgets() {
+      try {
+        const d = sanitizeBudgetEntries(JSON.parse(localStorage.getItem(BUDGETS_KEY) || 'null'));
+        if (d) budgetEntries = d;
+      } catch (e) {}
+    }
+    function setBudgetEntry(cat, unit, value) {
+      const from = getTodayISO();
+      budgetEntries = budgetEntries.filter(e => !(e.cat === cat && e.from === from));
+      budgetEntries.push({ cat, unit, value, from, at: Date.now() });
+      saveBudgets();
+    }
+
+    function setBudgetTab(tab) {
+      budgetTab = tab;
+      renderBudgetWidget();
+    }
+
+    function budgetPeriodText(type, today) {
+      if (type === 'day') return fromISO(today).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+      if (type === 'week') return weekLabel(sundayOf(today)) + ' (Sun–Sat)';
+      return fromISO(today).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    }
+
+    function renderBudgetWidget() {
+      const wrap = document.getElementById('budget-widget');
+      if (!wrap) return;
+      const today = getTodayISO();
+      budgetLastRenderDate = today;
+
+      wrap.querySelectorAll('[data-budget-tab]').forEach(btn => {
+        const on = btn.getAttribute('data-budget-tab') === budgetTab;
+        btn.className = 'px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ' +
+          (on ? 'bg-charcoal text-cream shadow-pill' : 'bg-white text-charcoal hover:bg-sand/70 border border-sand');
+      });
+      document.getElementById('budget-period-label').textContent = budgetPeriodText(budgetTab, today);
+
+      const P = periodRange(budgetTab, today);
+      let tiles = '';
+      let budgeted = 0;
+      EXPENSE_CATEGORIES.forEach(cat => {
+        const value = effectiveBudget(cat, budgetTab, today);
+        if (value === null) return;
+        budgeted++;
+        const remaining = round2(value - spentInPeriod(cat, P));
+        const pal = PALETTES[BUDGET_PALETTE[cat] % PALETTES.length];
+        const over = remaining < 0;
+        tiles += `
+          <div class="ow-budget-tile rounded-2xl p-3 ${pal.bgClass} border ${pal.borderClass}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-sm font-extrabold ${pal.textClass} truncate">${EXPENSE_CATEGORY_ICONS[cat]} ${cat}</span>
+              <button type="button" onclick="openBudgetModal('${cat}')" title="Edit ${cat} budget" class="w-6 h-6 shrink-0 rounded-full ${pal.textClass} opacity-70 hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer">
+                ${'<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>'}
+              </button>
+            </div>
+            <div class="mt-2 space-y-1">
+              <div class="flex items-baseline justify-between gap-1">
+                <span class="text-[10px] font-semibold text-taupe">Value Set</span>
+                <span class="text-xs font-extrabold text-charcoal">${formatPHP(value)}</span>
+              </div>
+              <div class="flex items-baseline justify-between gap-1">
+                <span class="text-[10px] font-semibold text-taupe">${over ? 'Over by' : 'Remaining'}</span>
+                <span class="text-xs font-extrabold ${over ? 'text-blush-dark' : 'text-sage-dark'}">${formatPHP(Math.abs(remaining))}</span>
+              </div>
+            </div>
+          </div>`;
+      });
+
+      if (budgeted < EXPENSE_CATEGORIES.length) {
+        tiles += `
+          <button type="button" onclick="openBudgetModal(null)" title="Add a budget" class="ow-budget-tile ow-budget-add rounded-2xl border border-dashed text-taupe hover:text-charcoal hover:bg-cream/70 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5">
+            <span class="text-lg font-extrabold leading-none">+</span>
+            <span class="text-[10px] font-bold">${budgeted ? 'Add budget' : 'Set a budget'}</span>
+          </button>`;
+      }
+      document.getElementById('budget-tiles').innerHTML = tiles;
+    }
+
+    function budgetPreviewText(value) {
+      if (!(value > 0)) return '';
+      const today = getTodayISO();
+      const parts = BUDGET_PERIODS.map(t => `${formatPHP(round2(convertBudget(value, budgetTab, t, periodRange(t, today).start)))} / ${t}`);
+      return 'Works out to about ' + parts.join(' · ');
+    }
+
+    function openBudgetModal(cat) {
+      const today = getTodayISO();
+      const isAdd = cat === null || cat === undefined;
+      budgetModalMode = isAdd ? 'add' : 'edit';
+      budgetEditingCat = isAdd ? null : cat;
+
+      const choices = isAdd ? EXPENSE_CATEGORIES.filter(c => effectiveBudget(c, budgetTab, today) === null) : [cat];
+      if (!choices.length) { showToast('Every expense type already has a budget', 'ℹ️'); return; }
+
+      const sel = document.getElementById('bud-cat');
+      sel.innerHTML = choices.map(c => `<option value="${c}">${EXPENSE_CATEGORY_ICONS[c]} ${c}</option>`).join('');
+      sel.disabled = !isAdd;
+
+      document.getElementById('bud-title').textContent = isAdd ? 'Add Budget' : `Edit ${cat} Budget`;
+      document.getElementById('bud-sub').textContent = `Set for ${BUDGET_TAB_LOWER[budgetTab]}. It repeats for every following ${budgetTab}, and the other views split it evenly.`;
+      document.getElementById('bud-amount-label').textContent = `Amount for ${BUDGET_TAB_LOWER[budgetTab]} (PHP)`;
+      const current = isAdd ? null : effectiveBudget(cat, budgetTab, today);
+      const amountEl = document.getElementById('bud-amount');
+      amountEl.value = current === null ? '' : current.toFixed(2);
+      document.getElementById('bud-preview').textContent = budgetPreviewText(current || 0);
+      document.getElementById('bud-remove').classList.toggle('hidden', isAdd);
+
+      const modal = document.getElementById('bud-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => { amountEl.focus(); amountEl.select(); }, 40);
+    }
+
+    function closeBudgetModal() {
+      const modal = document.getElementById('bud-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      budgetEditingCat = null;
+    }
+
+    document.getElementById('bud-amount').addEventListener('input', (e) => {
+      document.getElementById('bud-preview').textContent = budgetPreviewText(parseFloat(e.target.value) || 0);
+    });
+    document.getElementById('bud-cancel').addEventListener('click', closeBudgetModal);
+    document.getElementById('bud-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const cat = budgetModalMode === 'add' ? document.getElementById('bud-cat').value : budgetEditingCat;
+      const value = round2(parseFloat(document.getElementById('bud-amount').value) || 0);
+      if (!EXPENSE_CATEGORIES.includes(cat)) { closeBudgetModal(); return; }
+      if (!(value > 0)) {
+        showToast('Please enter a budget greater than ₱0.00', '⚠️');
+        document.getElementById('bud-amount').focus();
+        return;
+      }
+      setBudgetEntry(cat, budgetTab, value);
+      renderBudgetWidget();
+      closeBudgetModal();
+      showToast(`${cat} budget set to ${formatPHP(value)} for ${BUDGET_TAB_LOWER[budgetTab]}`, '🎯');
+    });
+    document.getElementById('bud-remove').addEventListener('click', () => {
+      const cat = budgetEditingCat;
+      if (!cat) return;
+      closeBudgetModal();
+      openConfirmModal(
+        `Remove ${cat} budget?`,
+        `${cat} will no longer have a daily, weekly or monthly limit from today onward. Past periods are not affected.`,
+        () => {
+          setBudgetEntry(cat, budgetTab, null);
+          renderBudgetWidget();
+          showToast(`${cat} budget removed`, '🗑️');
+        }
+      );
+    });
+
+    function showBudgetWarning(info, overruns, proceed) {
+      pendingBudgetProceed = proceed;
+      document.getElementById('bud-warn-desc').textContent =
+        `${formatPHP(info.amount)} on ${EXPENSE_CATEGORY_ICONS[info.category]} ${info.category} goes beyond:`;
+      document.getElementById('bud-warn-list').innerHTML = overruns.map(o => `
+        <div class="rounded-2xl bg-blush-light px-3.5 py-2.5 text-xs text-blush-dark">
+          <p class="font-extrabold">${BUDGET_PERIOD_NAME[o.type]}: over by ${formatPHP(o.over)}</p>
+          <p class="font-medium opacity-90">Budget ${formatPHP(o.budget)} · spent ${formatPHP(o.spent)} · after this ${formatPHP(o.after)}</p>
+        </div>`).join('');
+      const modal = document.getElementById('bud-warn-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+    function closeBudgetWarning() {
+      const modal = document.getElementById('bud-warn-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      pendingBudgetProceed = null;
+    }
+    document.getElementById('bud-warn-cancel').addEventListener('click', closeBudgetWarning);
+    document.getElementById('bud-warn-ok').addEventListener('click', () => {
+      const go = pendingBudgetProceed;
+      closeBudgetWarning();
+      if (go) go();
+    });
+
+    // Keep "today" correct if the app stays open past midnight
+    function handleDateRollover() {
+      const today = getTodayISO();
+      if (!budgetLastRenderDate || today === budgetLastRenderDate) return;
+      const prev = budgetLastRenderDate;
+      const dateInput = document.getElementById('tx-date');
+      if (dateInput && dateInput.value === prev) dateInput.value = today;
+      renderBudgetWidget();
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) handleDateRollover(); });
+    setInterval(handleDateRollover, 30000);
 
     // =========================================================================
     // EDIT TRANSACTION
@@ -1777,8 +2163,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     });
     document.getElementById('etx-cancel').addEventListener('click', closeEditTransaction);
 
-    document.getElementById('edit-tx-form').addEventListener('submit', (e) => {
-      e.preventDefault();
+    function submitEditTransaction(skipBudgetCheck) {
       const idx = state.transactions.findIndex(t => t.id === editingTxId);
       if (idx === -1) { closeEditTransaction(); return; }
       const old = state.transactions[idx];
@@ -1810,6 +2195,14 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
                  createdAt: old.createdAt };
       }
 
+      if (!skipBudgetCheck && next.type === 'expense') {
+        const over = budgetOverruns({ category: next.category, amount: next.amount, date: next.date, excludeId: old.id });
+        if (over.length) {
+          showBudgetWarning({ category: next.category, amount: next.amount }, over, () => submitEditTransaction(true));
+          return;
+        }
+      }
+
       applyTxEffect(old, -1);
       applyTxEffect(next, +1);
       state.transactions[idx] = next;
@@ -1819,6 +2212,10 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       if (currentView === 'summary') renderSummaryView();
       closeEditTransaction();
       showToast('Transaction updated & balances adjusted', '✏️');
+    }
+    document.getElementById('edit-tx-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitEditTransaction(false);
     });
 
     // =========================================================================
@@ -1970,8 +2367,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     function goLogPage(delta) {
       logPage += delta;
       renderRecordLog();
-      const v = document.getElementById('view-record-log');
-      if (v && v.scrollIntoView) v.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const sc = document.getElementById('record-log-container');
+      if (sc) sc.scrollTop = 0;
     }
     function updateLogPagination(totalPages, totalCount, startIdx, shown) {
       const bar = document.getElementById('log-pagination');
@@ -2670,6 +3067,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         () => {
           resetAccounts();
           populateAccountSelects();
+          budgetEntries = [];
+          try { localStorage.removeItem(BUDGETS_KEY); } catch (err) {}
           state = {
             balances: zeroBalances(),
             transactions: []
@@ -2699,6 +3098,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         app: 'omywallet',
         exportedAt: new Date().toISOString(),
         accounts: accountDefs(),
+        budgets: budgetEntries,
         balances: state.balances,
         transactions: state.transactions
       };
@@ -2738,6 +3138,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
       const wsAccounts = XLSX.utils.json_to_sheet(ACCOUNTS.map(a => ({ Id: a.id, Label: a.label, Icon: a.icon, Palette: a.p })));
       XLSX.utils.book_append_sheet(wb, wsAccounts, 'Accounts');
+
+      const wsBudgets = XLSX.utils.json_to_sheet(budgetEntries.map(b => ({ Category: b.cat, Unit: b.unit, Value: b.value === null ? '' : b.value, From: b.from, At: b.at })));
+      XLSX.utils.book_append_sheet(wb, wsBudgets, 'Budgets');
 
       const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
       const blob = new Blob([wbOut], {
@@ -2783,6 +3186,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
               parsed.transactions || (Array.isArray(parsed) ? parsed : []),
               parseAccountDefs(parsed.accounts)
             );
+            imported._budgets = sanitizeBudgetEntries(parsed.budgets);
             applyImportedState(imported);
           } catch (err) {
             console.error('JSON import error:', err);
@@ -2812,6 +3216,12 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
             const defs = accRows ? parseAccountDefs(accRows.map(r => ({ id: r.Id, label: r.Label, icon: r.Icon, p: Number(r.Palette) }))) : null;
 
             const imported = sanitizeWithAccounts(rawBalances, rawTransactions, defs);
+            const budSheet = wb.Sheets['Budgets'];
+            if (budSheet) {
+              imported._budgets = sanitizeBudgetEntries(XLSX.utils.sheet_to_json(budSheet).map(r => ({
+                cat: r.Category, unit: r.Unit, value: (r.Value === '' || r.Value === undefined) ? null : Number(r.Value), from: r.From, at: Number(r.At) || 0
+              })));
+            }
             applyImportedState(imported);
           } catch (err) {
             console.error('XLSX import error:', err);
@@ -3002,7 +3412,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     window.addEventListener('DOMContentLoaded', () => {
       loadAccounts();
       populateAccountSelects();
+      loadBudgets();
       loadState();
+      renderBudgetWidget();
       document.getElementById('tx-date').value = getTodayISO();
       setTransactionType('expense');
       renderFloatingBalances();
@@ -3092,7 +3504,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       const getName = () => { try { return (localStorage.getItem('omywallet_username') || '').trim(); } catch (e) { return ''; } };
 
       async function buildLink() {
-        const payload = JSON.stringify({ v: 1, n: getName(), a: accountDefs(), b: state.balances, t: state.transactions });
+        const payload = JSON.stringify({ v: 1, n: getName(), a: accountDefs(), bu: budgetEntries, b: state.balances, t: state.transactions });
         const bytes = new TextEncoder().encode(payload);
         const packed = (typeof CompressionStream !== 'undefined')
           ? 'z' + toB64u(await pipe(bytes, new CompressionStream('deflate-raw')))
@@ -3133,6 +3545,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         try {
           const data = await readLink(location.hash);
           const imported = sanitizeWithAccounts(data.b || null, data.t || [], parseAccountDefs(data.a));
+          imported._budgets = sanitizeBudgetEntries(data.bu);
           const name = String(data.n || '').trim().slice(0, 30);
           const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
           const applyName = () => {
