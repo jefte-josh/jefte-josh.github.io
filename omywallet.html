@@ -989,6 +989,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       delete imported._accounts;
       if (imported._budgets) { budgetEntries = imported._budgets; saveBudgets(); }
       delete imported._budgets;
+      if (imported._name) restoreProfileName(imported._name);
+      delete imported._name;
       if (defs) { setAccounts(defs); saveAccounts(); populateAccountSelects(); }
       return imported;
     }
@@ -1176,7 +1178,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           const date = normalizeDateString(item.date || item.Date);
           const detail = String(item.detail || item.Detail || item.description || '').trim();
           const id = String(item.id || item.ID || `tx_${Date.now()}_${idx}`);
-          const createdAt = Number(item.createdAt) || Date.now() - idx;
+          const createdAt = Number(item.createdAt || item.CreatedAt) || Date.now() - idx;
 
           if (type === 'transfer') {
             const fromAccount = normalizeAccountName(item.fromAccount || item.FromAccount || item.from || item.From) || 'GCash';
@@ -1801,6 +1803,18 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     //  - Other period views are the same amount split/combined evenly by days.
     //  - Dates are local calendar dates (YYYY-MM-DD); weeks run Sunday–Saturday.
     // =========================================================================
+    const NAME_STORAGE_KEY = 'omywallet_username';
+    function getProfileName() { try { return (localStorage.getItem(NAME_STORAGE_KEY) || '').trim(); } catch (e) { return ''; } }
+    function restoreProfileName(raw) {
+      const name = String(raw || '').trim().slice(0, 30);
+      if (!name) return;
+      try { localStorage.setItem(NAME_STORAGE_KEY, name); } catch (e) {}
+      document.title = 'omywallet, ' + name;
+      const h = document.getElementById('brand-title');
+      if (h) h.textContent = 'omywallet, ' + name;
+      const m = document.getElementById('welcome-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
     const BUDGETS_KEY = 'omywallet_budgets';
     const BUDGET_PERIODS = ['day', 'week', 'month'];
     const BUDGET_TAB_TEXT = { day: 'Today', week: 'This Week', month: 'This Month' };
@@ -3097,6 +3111,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       const payload = {
         app: 'omywallet',
         exportedAt: new Date().toISOString(),
+        name: getProfileName(),
         accounts: accountDefs(),
         budgets: budgetEntries,
         balances: state.balances,
@@ -3131,7 +3146,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         ToAccount: tx.toAccount || '',
         Amount: Number(tx.amount) || 0,
         Detail: tx.detail || '',
-        Category: tx.category || ''
+        Category: tx.category || '',
+        CreatedAt: tx.createdAt || ''
       }));
       const wsTransactions = XLSX.utils.json_to_sheet(txRows);
       XLSX.utils.book_append_sheet(wb, wsTransactions, 'Transactions');
@@ -3141,6 +3157,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
       const wsBudgets = XLSX.utils.json_to_sheet(budgetEntries.map(b => ({ Category: b.cat, Unit: b.unit, Value: b.value === null ? '' : b.value, From: b.from, At: b.at })));
       XLSX.utils.book_append_sheet(wb, wsBudgets, 'Budgets');
+
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{ Name: getProfileName() }]), 'Profile');
 
       const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
       const blob = new Blob([wbOut], {
@@ -3187,6 +3205,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
               parseAccountDefs(parsed.accounts)
             );
             imported._budgets = sanitizeBudgetEntries(parsed.budgets);
+            imported._name = parsed.name || '';
             applyImportedState(imported);
           } catch (err) {
             console.error('JSON import error:', err);
@@ -3221,6 +3240,11 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
               imported._budgets = sanitizeBudgetEntries(XLSX.utils.sheet_to_json(budSheet).map(r => ({
                 cat: r.Category, unit: r.Unit, value: (r.Value === '' || r.Value === undefined) ? null : Number(r.Value), from: r.From, at: Number(r.At) || 0
               })));
+            }
+            const profSheet = wb.Sheets['Profile'];
+            if (profSheet) {
+              const pr = XLSX.utils.sheet_to_json(profSheet)[0];
+              imported._name = pr && pr.Name ? String(pr.Name) : '';
             }
             applyImportedState(imported);
           } catch (err) {
